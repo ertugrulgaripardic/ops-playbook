@@ -1,0 +1,108 @@
+# Example Prometheus alert rules with severity tiers.
+# Generic examples: metric names are the common exporter ones, thresholds are placeholders.
+#
+# Pattern: the same alert exists at several severities, each with its own threshold.
+# Every tier carries the same `alarm_key` label. Alertmanager inhibit rules (see
+# alertmanager-inhibit-rules.yaml) use it to mute the lower tiers while a higher tier fires,
+# so there is no need for "unless" clauses inside the expressions.
+groups:
+  - name: example-host
+    rules:
+      - alert: "[Medium]HostHighCpuLoad"
+        expr: |
+          1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) > 0.80
+        for: 10m
+        labels:
+          severity: medium
+          alarm_key: HostHighCpuLoad
+        annotations:
+          summary: "CPU above 80% on {{ $labels.instance }}"
+          description: "CPU usage has been above 80% for 10 minutes (now {{ $value | humanizePercentage }})."
+
+      - alert: "[High]HostHighCpuLoad"
+        expr: |
+          1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) > 0.90
+        for: 10m
+        labels:
+          severity: high
+          alarm_key: HostHighCpuLoad
+        annotations:
+          summary: "CPU above 90% on {{ $labels.instance }}"
+          description: "CPU usage has been above 90% for 10 minutes (now {{ $value | humanizePercentage }})."
+
+      - alert: "[Medium]HostDiskAlmostFull"
+        expr: |
+          (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}) > 0.85
+        for: 15m
+        labels:
+          severity: medium
+          alarm_key: HostDiskAlmostFull
+        annotations:
+          summary: "Disk above 85% on {{ $labels.instance }} ({{ $labels.mountpoint }})"
+
+      - alert: "[Critical]HostDiskAlmostFull"
+        expr: |
+          (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}) > 0.95
+        for: 5m
+        labels:
+          severity: critical
+          alarm_key: HostDiskAlmostFull
+        annotations:
+          summary: "Disk above 95% on {{ $labels.instance }} ({{ $labels.mountpoint }})"
+
+  - name: example-kubernetes
+    rules:
+      - alert: "[Medium]PodRestartingOften"
+        expr: |
+          increase(kube_pod_container_status_restarts_total[30m]) > 3
+        for: 0m
+        labels:
+          severity: medium
+          alarm_key: PodRestartingOften
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} restarted {{ $value | printf \"%.0f\" }} times in 30 minutes"
+          description: "A crash loop restarts slowly because of back-off, so a low threshold over a long window catches it."
+
+      - alert: "[High]PodRestartingOften"
+        expr: |
+          increase(kube_pod_container_status_restarts_total[30m]) > 6
+        for: 0m
+        labels:
+          severity: high
+          alarm_key: PodRestartingOften
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} is crash looping"
+
+      - alert: "[High]PodNotReady"
+        expr: |
+          sum by (namespace, pod) (kube_pod_status_ready{condition="true"} == 0)
+        for: 10m
+        labels:
+          severity: high
+          alarm_key: PodNotReady
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} has not been Ready for 10 minutes"
+
+  - name: example-http
+    rules:
+      - alert: "[Medium]Http5xxRate"
+        expr: |
+          sum by (service) (rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+            / sum by (service) (rate(http_server_requests_seconds_count[5m])) > 0.01
+        for: 5m
+        labels:
+          severity: medium
+          alarm_key: Http5xxRate
+        annotations:
+          summary: "More than 1% 5xx responses on {{ $labels.service }}"
+
+      - alert: "[Critical]Http5xxRate"
+        expr: |
+          sum by (service) (rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+            / sum by (service) (rate(http_server_requests_seconds_count[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+          alarm_key: Http5xxRate
+        annotations:
+          summary: "More than 5% 5xx responses on {{ $labels.service }}"
