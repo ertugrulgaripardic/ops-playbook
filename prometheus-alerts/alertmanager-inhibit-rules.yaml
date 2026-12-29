@@ -1,0 +1,27 @@
+# Goes into the `inhibit_rules:` section of alertmanager.yml (matchers syntax needs Alertmanager 0.22+).
+#
+# While a higher severity of an alert is firing, mute the lower severities of the
+# SAME alert for the SAME series. "Same" is decided by the labels in `equal`.
+# Alerts without an alarm_key label are not affected.
+#
+# Use short silences with narrow matchers elsewhere. Muting by severity here only hides
+# the lower tiers of an alert that is already visible at a higher tier.
+inhibit_rules:
+  - source_matchers: ['severity="critical"', 'alarm_key=~".+"']
+    target_matchers: ['severity=~"high|medium|low"']
+    equal: [alarm_key, instance, namespace, pod, service, mountpoint]
+
+  - source_matchers: ['severity="high"', 'alarm_key=~".+"']
+    target_matchers: ['severity=~"medium|low"']
+    equal: [alarm_key, instance, namespace, pod, service, mountpoint]
+
+  - source_matchers: ['severity="medium"', 'alarm_key=~".+"']
+    target_matchers: ['severity="low"']
+    equal: [alarm_key, instance, namespace, pod, service, mountpoint]
+
+# Notes
+# - A label that is missing on both alerts counts as equal, so it is safe to list labels
+#   that only some alerts have (pod, mountpoint, ...).
+# - If one tier is evaluated per node and another per cluster, their label sets differ.
+#   Give those pairs their own rule with a smaller `equal` list.
+# - Test with: amtool config routes test / amtool alert add, before relying on it.
